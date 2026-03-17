@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var pinned = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Dock icon
+        NSApp.applicationIconImage = AppIcon.generate()
+
         // Menubar button
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
