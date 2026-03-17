@@ -26,7 +26,40 @@ struct MainContentView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // Animated orb — tap to toggle recording
+                // Continuous mode toggle
+                HStack(spacing: 8) {
+                    Toggle(isOn: Binding(
+                        get: { viewModel.continuousMode },
+                        set: { viewModel.setContinuousMode($0) }
+                    )) {
+                        Text("Continuous")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(
+                                viewModel.continuousMode
+                                    ? Theme.speakingGreen
+                                    : Theme.textMuted
+                            )
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .tint(Theme.speakingGreen)
+
+                    if !viewModel.continuousMode {
+                        Text("Press Space or tap orb to talk")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.textMuted)
+                    } else {
+                        Text("Listening — speak naturally")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.speakingGreen.opacity(0.7))
+                    }
+
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+
+                // Orb — tap to toggle recording (manual mode)
                 AnimatedOrb(
                     voiceState: viewModel.voiceState,
                     audioLevel: viewModel.audioLevel,
@@ -36,14 +69,7 @@ struct MainContentView: View {
                 )
                 .padding(.vertical, 8)
 
-                // Spacebar hint
-                if viewModel.voiceState == .idle && viewModel.connectionState.isConnected {
-                    Text("Press Space to talk")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.textMuted)
-                }
-
-                // Live waveform — below the orb, always visible when mic is active
+                // Live waveform — always visible when mic is active
                 LiveWaveform(
                     levels: viewModel.audioLevelHistory,
                     isActive: viewModel.micActive,
@@ -90,11 +116,11 @@ struct MainContentView: View {
             // Space = keyCode 49
             guard event.keyCode == 49 else { return event }
 
-            // Don't capture if the text field is the first responder
+            // Don't capture if typing in the text field
             if let responder = event.window?.firstResponder,
                responder is NSTextView
             {
-                return event // Let the text field handle it
+                return event
             }
 
             viewModel.toggleRecording()

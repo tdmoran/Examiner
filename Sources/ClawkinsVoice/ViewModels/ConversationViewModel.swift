@@ -2,6 +2,10 @@
 import SwiftUI
 
 /// Main view model that coordinates WebSocket, audio capture, and playback.
+///
+/// Two modes:
+/// - Manual: Press spacebar or tap orb to toggle recording on/off
+/// - Continuous: Always listening, VAD auto-detects speech boundaries
 @MainActor
 @Observable
 final class ConversationViewModel {
@@ -16,7 +20,8 @@ final class ConversationViewModel {
     var audioLevel: CGFloat = 0
     var audioLevelHistory: [CGFloat] = []
     private static let maxHistoryLength = 80
-    var micActive: Bool = false  // Whether mic is capturing (always on)
+    var micActive: Bool = false
+    var continuousMode: Bool = false  // Toggle between manual and continuous
     var persona: PersonaLoader.Persona = .fallback
     var settings = AppSettings.load()
     var showSettings = false
@@ -29,10 +34,12 @@ final class ConversationViewModel {
 
     // MARK: - Private State
 
-    private var recordingStartTime: Date?
-    private let minimumRecordingDuration: TimeInterval = 0.5
+    private var isStreaming = false       // Sending audio to server
+    private var hadSpeech = false         // VAD detected speech in current segment
+    private var silenceStart: Date?
+    private let silenceThreshold: TimeInterval = 1.2
+    private var silenceTimer: Task<Void, Never>?
     private var pendingTranscript: String = ""
-    private var isRecording = false  // Whether we're sending audio to server
 
     init() {
         setupAudioCapture()
@@ -45,6 +52,7 @@ final class ConversationViewModel {
     }
 
     func tearDown() {
+        silenceTimer?.cancel()
         audioCapture.stopCapture()
         webSocket?.disconnect()
         webSocket = nil
@@ -64,92 +72,127 @@ final class ConversationViewModel {
     }
 
     func disconnect() {
+        silenceTimer?.cancel()
         webSocket?.disconnect()
         webSocket = nil
         connectionState = .disconnected
         voiceState = .idle
         audioLevel = 0
+        isStreaming = false
     }
 
-    // MARK: - Always-on Mic
+    // MARK: - Mic
 
-    /// Start the mic for waveform visualization. Called once when connected.
     func startMic() {
         guard !micActive else { return }
         do {
             try audioCapture.startCapture()
             micActive = true
         } catch {
-            print("[VM] Mic start error: \(error)")
+            print("[VM] Mic error: \(error)")
         }
     }
 
-    /// Stop the mic (on disconnect or teardown).
-    func stopMic() {
-        audioCapture.stopCapture()
-        micActive = false
-        audioLevel = 0
-        audioLevelHistory.removeAll()
-    }
+    // MARK: - Mode Toggle
 
-    // MARK: - Voice (spacebar toggle)
-
-    /// Toggle recording on/off. Spacebar triggers this.
-    func toggleRecording() {
-        if isRecording {
-            stopListening()
+    func setContinuousMode(_ on: Bool) {
+        continuousMode = on
+        if on {
+            // Start continuous listening
+            beginContinuousListening()
         } else {
-            startListening()
+            // Stop if currently streaming in continuous mode
+            if isStreaming {
+                stopStreaming()
+            }
+            silenceTimer?.cancel()
+            hadSpeech = false
+            voiceState = .idle
         }
     }
 
-    func startListening() {
+    // MARK: - Manual Mode (spacebar / orb toggle)
+
+    func toggleRecording() {
+        guard !continuousMode else { return } // In continuous mode, orb/space is ignored
+        if isStreaming {
+            stopManualRecording()
+        } else {
+            startManualRecording()
+        }
+    }
+
+    private func startManualRecording() {
         guard connectionState.isConnected else { return }
         guard voiceState == .idle || voiceState == .speaking else { return }
 
-        // Interrupt any current playback
         if voiceState == .speaking {
             audioPlayback.interrupt()
         }
 
-        // Mic is already running — just start sending to server
-        if !micActive {
-            startMic()
-        }
+        if !micActive { startMic() }
 
-        isRecording = true
+        isStreaming = true
         voiceState = .listening
-        recordingStartTime = Date()
         pendingTranscript = ""
         webSocket?.send(.startListening)
     }
 
-    func stopListening() {
-        guard voiceState == .listening, isRecording else { return }
-
-        // Enforce minimum recording duration
-        if let start = recordingStartTime,
-           Date().timeIntervalSince(start) < minimumRecordingDuration
-        {
-            let remaining = minimumRecordingDuration - Date().timeIntervalSince(start)
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(remaining))
-                guard let self, self.voiceState == .listening else { return }
-                self.finishListening()
-            }
-            return
-        }
-
+    private func stopManualRecording() {
+        guard isStreaming else { return }
         finishListening()
     }
+
+    // MARK: - Continuous Mode
+
+    private func beginContinuousListening() {
+        guard connectionState.isConnected else { return }
+        if !micActive { startMic() }
+
+        isStreaming = true
+        hadSpeech = false
+        silenceStart = nil
+        silenceTimer?.cancel()
+        voiceState = .idle
+        pendingTranscript = ""
+        webSocket?.send(.startListening)
+    }
+
+    private func handleVADStatus(detected: Bool) {
+        speechDetected = detected
+        guard continuousMode, isStreaming else { return }
+
+        if detected {
+            if !hadSpeech {
+                hadSpeech = true
+                voiceState = .listening
+            }
+            silenceStart = nil
+            silenceTimer?.cancel()
+        } else if hadSpeech {
+            // Silence after speech — auto-stop after threshold
+            if silenceStart == nil {
+                silenceStart = Date()
+                silenceTimer?.cancel()
+                silenceTimer = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(self?.silenceThreshold ?? 1.2))
+                    guard let self, self.hadSpeech, self.isStreaming, self.continuousMode
+                    else { return }
+                    self.finishListening()
+                }
+            }
+        }
+    }
+
+    // MARK: - Text Input
 
     func sendText() {
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, connectionState.isConnected else { return }
 
+        if isStreaming { stopStreaming() }
         if voiceState == .speaking {
             audioPlayback.interrupt()
-            voiceState = .idle
         }
 
         messages.append(Message(role: .user, text: text))
@@ -173,12 +216,11 @@ final class ConversationViewModel {
 
     private func setupAudioCapture() {
         audioCapture.onAudioBuffer = { [weak self] samples in
+            let base64 = Base64Audio.encodeFloat32Samples(samples)
+
             let sumOfSquares = samples.reduce(Float(0)) { $0 + $1 * $1 }
             let rms = sqrt(sumOfSquares / Float(max(1, samples.count)))
             let normalized = CGFloat(min(1.0, rms * 8.0))
-
-            // Always encode — we'll decide on MainActor whether to send
-            let base64 = Base64Audio.encodeFloat32Samples(samples)
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -189,8 +231,7 @@ final class ConversationViewModel {
                         self.audioLevelHistory.count - Self.maxHistoryLength
                     )
                 }
-                // Only send audio to server when recording
-                if self.isRecording {
+                if self.isStreaming {
                     self.webSocket?.send(.audio(base64: base64))
                 }
             }
@@ -202,13 +243,28 @@ final class ConversationViewModel {
             guard let self else { return }
             if self.voiceState == .speaking {
                 self.voiceState = .idle
-                self.audioLevel = 0
+                // In continuous mode, auto-restart listening after AI finishes
+                if self.continuousMode {
+                    self.beginContinuousListening()
+                }
             }
         }
     }
 
+    /// Stop streaming audio to server without changing mic state.
+    private func stopStreaming() {
+        silenceTimer?.cancel()
+        isStreaming = false
+        hadSpeech = false
+        silenceStart = nil
+        webSocket?.send(.stopListening)
+    }
+
     private func finishListening() {
-        isRecording = false
+        silenceTimer?.cancel()
+        isStreaming = false
+        hadSpeech = false
+        silenceStart = nil
         voiceState = .processing
         webSocket?.send(.stopListening)
 
@@ -217,6 +273,9 @@ final class ConversationViewModel {
             try? await Task.sleep(for: .seconds(15))
             guard let self, self.voiceState == .processing else { return }
             self.voiceState = .idle
+            if self.continuousMode {
+                self.beginContinuousListening()
+            }
         }
     }
 }
@@ -226,8 +285,10 @@ final class ConversationViewModel {
 extension ConversationViewModel: WebSocketManagerDelegate {
     func webSocketDidConnect() {
         connectionState = .connected
-        // Start mic as soon as connected
         startMic()
+        if continuousMode {
+            beginContinuousListening()
+        }
     }
 
     func webSocketDidDisconnect(error: (any Error)?) {
@@ -237,7 +298,7 @@ extension ConversationViewModel: WebSocketManagerDelegate {
             connectionState = .disconnected
         }
         voiceState = .idle
-        isRecording = false
+        isStreaming = false
         audioLevel = 0
     }
 
@@ -264,7 +325,11 @@ extension ConversationViewModel {
                 if !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     messages.append(Message(role: .user, text: finalText))
                 } else {
+                    // Empty transcript — restart if continuous
                     voiceState = .idle
+                    if continuousMode {
+                        beginContinuousListening()
+                    }
                 }
             } else {
                 pendingTranscript += text
@@ -289,9 +354,13 @@ extension ConversationViewModel {
                 messages.append(Message(role: .assistant, text: text))
             }
             currentResponseText = ""
+            // If no audio, restart now (otherwise playback completion restarts)
+            if voiceState != .speaking && continuousMode {
+                beginContinuousListening()
+            }
 
         case .vadStatus(let detected):
-            speechDetected = detected
+            handleVADStatus(detected: detected)
 
         case .pong:
             break
