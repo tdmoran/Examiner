@@ -2,15 +2,15 @@
 import Foundation
 
 /// Captures microphone audio at 16kHz mono Float32, suitable for the voice server.
-@MainActor
-final class AudioCaptureManager {
+/// The `onAudioBuffer` callback fires on the realtime audio thread — NOT on MainActor.
+final class AudioCaptureManager: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private var converter: AVAudioConverter?
     private var isCapturing = false
 
     /// Called with each buffer of Float32 samples at 16kHz.
-    /// NOTE: This callback fires on the audio thread — callers must dispatch to MainActor.
-    var onAudioBuffer: (([Float]) -> Void)?
+    /// WARNING: This fires on the audio thread. Callers must dispatch to MainActor themselves.
+    nonisolated(unsafe) var onAudioBuffer: (@Sendable ([Float]) -> Void)?
 
     /// Target format: 16kHz, mono, Float32 (what the server's Whisper expects).
     private let targetFormat = AVAudioFormat(
@@ -21,6 +21,7 @@ final class AudioCaptureManager {
     )!
 
     /// Request microphone permission. Returns true if granted.
+    @MainActor
     func requestPermission() async -> Bool {
         await withCheckedContinuation { continuation in
             AVCaptureDevice.requestAccess(for: .audio) { granted in
@@ -29,6 +30,7 @@ final class AudioCaptureManager {
         }
     }
 
+    @MainActor
     func startCapture() throws {
         guard !isCapturing else { return }
 
@@ -36,7 +38,6 @@ final class AudioCaptureManager {
         let authStatus = AVCaptureDevice.authorizationStatus(for: .audio)
         guard authStatus == .authorized else {
             if authStatus == .notDetermined {
-                // Request async — caller should call requestPermission() first
                 Task {
                     let granted = await requestPermission()
                     if granted {
@@ -72,7 +73,7 @@ final class AudioCaptureManager {
         let bufferSize: AVAudioFrameCount = 4096
         let targetFmt = targetFormat
 
-        // Capture converter and callback locally to avoid accessing MainActor self on audio thread
+        // Capture callback as a local to avoid any actor-isolated access in the tap
         let callback = onAudioBuffer
 
         inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: nativeFormat) {
@@ -94,6 +95,7 @@ final class AudioCaptureManager {
         isCapturing = true
     }
 
+    @MainActor
     func stopCapture() {
         guard isCapturing else { return }
         engine.inputNode.removeTap(onBus: 0)
