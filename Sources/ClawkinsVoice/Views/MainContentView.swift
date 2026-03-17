@@ -28,7 +28,25 @@ struct MainContentView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // Continuous mode toggle
+                // Orb — tap to toggle recording (manual mode)
+                AnimatedOrb(
+                    voiceState: viewModel.voiceState,
+                    audioLevel: viewModel.audioLevel,
+                    isConnected: viewModel.connectionState.isConnected,
+                    onPress: { viewModel.toggleRecording() },
+                    onRelease: { }
+                )
+                .padding(.vertical, 8)
+
+                // Live waveform
+                LiveWaveform(
+                    levels: viewModel.audioLevelHistory,
+                    isActive: viewModel.micActive,
+                    color: Theme.speakingGreen
+                )
+                .padding(.vertical, 4)
+
+                // Continuous mode toggle + hint
                 HStack(spacing: 8) {
                     Toggle(isOn: Binding(
                         get: { viewModel.continuousMode },
@@ -47,7 +65,7 @@ struct MainContentView: View {
                     .tint(Theme.speakingGreen)
 
                     if !viewModel.continuousMode {
-                        Text("Press Space or tap orb to talk")
+                        Text("Hold Space or tap orb to talk")
                             .font(.system(size: 10))
                             .foregroundStyle(Theme.textMuted)
                     } else {
@@ -60,24 +78,6 @@ struct MainContentView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
-
-                // Orb — tap to toggle recording (manual mode)
-                AnimatedOrb(
-                    voiceState: viewModel.voiceState,
-                    audioLevel: viewModel.audioLevel,
-                    isConnected: viewModel.connectionState.isConnected,
-                    onPress: { viewModel.toggleRecording() },
-                    onRelease: { }
-                )
-                .padding(.vertical, 8)
-
-                // Live waveform — always visible when mic is active
-                LiveWaveform(
-                    levels: viewModel.audioLevelHistory,
-                    isActive: viewModel.micActive,
-                    color: Theme.speakingGreen
-                )
-                .padding(.vertical, 4)
 
                 Divider()
                     .background(Color.white.opacity(0.06))
