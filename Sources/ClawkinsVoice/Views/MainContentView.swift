@@ -113,9 +113,9 @@ struct MainContentView: View {
     }
 
     private func setupSpacebarMonitor() {
-        // Key down — start listening (ignore key repeat)
+        // Key down — start listening, consume all space events (including repeats) to prevent beep
         keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.keyCode == 49, !event.isARepeat else { return event }
+            guard event.keyCode == 49 else { return event }
 
             // Don't capture if typing in the text field
             if let responder = event.window?.firstResponder,
@@ -124,11 +124,12 @@ struct MainContentView: View {
                 return event
             }
 
-            if !spaceHeld {
+            // Start on first press, swallow repeats silently
+            if !event.isARepeat && !spaceHeld {
                 spaceHeld = true
                 viewModel.startManualRecording()
             }
-            return nil
+            return nil // Always consume space to prevent system beep
         }
 
         // Key up — stop listening
