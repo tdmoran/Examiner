@@ -4,6 +4,9 @@ struct ConversationView: View {
     let messages: [Message]
     let streamingText: String
 
+    @State private var scrollThrottleTask: Task<Void, Never>?
+    private static let scrollThrottleInterval: Duration = .milliseconds(200)
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -26,7 +29,7 @@ struct ConversationView: View {
                 scrollToBottom(proxy: proxy)
             }
             .onChange(of: streamingText) { _, _ in
-                scrollToBottom(proxy: proxy)
+                throttledScroll(proxy: proxy)
             }
         }
     }
@@ -49,6 +52,17 @@ struct ConversationView: View {
             )
 
             Spacer(minLength: 60)
+        }
+    }
+
+    /// Throttled scroll during streaming — prevents overlapping animations.
+    private func throttledScroll(proxy: ScrollViewProxy) {
+        guard scrollThrottleTask == nil else { return }
+        // Scroll immediately without animation during streaming for instant "follow"
+        proxy.scrollTo("streaming", anchor: .bottom)
+        scrollThrottleTask = Task {
+            try? await Task.sleep(for: Self.scrollThrottleInterval)
+            scrollThrottleTask = nil
         }
     }
 

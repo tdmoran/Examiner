@@ -46,13 +46,8 @@ struct FrostedBackgroundModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                ZStack {
-                    Theme.backgroundGradient
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .opacity(0.3)
-                }
-                .ignoresSafeArea()
+                Theme.backgroundGradient
+                    .ignoresSafeArea()
             }
     }
 }

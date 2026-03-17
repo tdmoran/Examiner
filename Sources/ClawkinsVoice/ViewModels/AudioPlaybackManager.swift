@@ -29,23 +29,28 @@ final class AudioPlaybackManager {
     }
 
     /// Enqueue Int16 PCM audio data for playback.
+    /// Converts Int16 directly into the AVAudioPCMBuffer to avoid a temporary array copy.
     func enqueue(int16Data: Data, sampleRate: Int) {
         guard sampleRate == 24000 else {
             print("[AudioPlayback] Unsupported sample rate: \(sampleRate), expected 24000")
             return
         }
 
-        let samples = PCMConverter.int16ToFloat32(int16Data)
-        guard !samples.isEmpty else { return }
+        let sampleCount = int16Data.count / 2
+        guard sampleCount > 0 else { return }
 
-        let frameCount = AVAudioFrameCount(samples.count)
+        let frameCount = AVAudioFrameCount(sampleCount)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: frameCount)
         else { return }
         buffer.frameLength = frameCount
 
         if let channelData = buffer.floatChannelData {
-            samples.withUnsafeBufferPointer { src in
-                channelData[0].update(from: src.baseAddress!, count: samples.count)
+            int16Data.withUnsafeBytes { raw in
+                let int16Buf = raw.bindMemory(to: Int16.self)
+                let dest = channelData[0]
+                for i in 0..<sampleCount {
+                    dest[i] = Float(int16Buf[i]) / 32768.0
+                }
             }
         }
 

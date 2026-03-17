@@ -24,19 +24,20 @@ enum ClientMessage: Sendable {
     case textMessage(text: String)
     case ping
 
+    private static let encoder = JSONEncoder()
+
     func toJSON() -> String {
-        let encoder = JSONEncoder()
         let data: Data? = switch self {
         case .startListening:
-            try? encoder.encode(SimplePayload(type: "start_listening"))
+            try? Self.encoder.encode(SimplePayload(type: "start_listening"))
         case .stopListening:
-            try? encoder.encode(SimplePayload(type: "stop_listening"))
+            try? Self.encoder.encode(SimplePayload(type: "stop_listening"))
         case .audio(let base64):
-            try? encoder.encode(AudioPayload(data: base64))
+            try? Self.encoder.encode(AudioPayload(data: base64))
         case .textMessage(let text):
-            try? encoder.encode(TextPayload(text: text))
+            try? Self.encoder.encode(TextPayload(text: text))
         case .ping:
-            try? encoder.encode(SimplePayload(type: "ping"))
+            try? Self.encoder.encode(SimplePayload(type: "ping"))
         }
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
@@ -200,21 +201,23 @@ final class WebSocketManager: NSObject, @unchecked Sendable {
     private func startPingTimer() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.lock.withLock {
-                self._pingTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-                    self?.send(.ping)
-                }
+            let timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+                self?.send(.ping)
             }
+            self.lock.withLock { self._pingTimer = timer }
         }
     }
 
     private func stopPingTimer() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.lock.withLock {
-                self._pingTimer?.invalidate()
-                self._pingTimer = nil
-            }
+        let timer = lock.withLock { () -> Timer? in
+            let t = _pingTimer
+            _pingTimer = nil
+            return t
+        }
+        if Thread.isMainThread {
+            timer?.invalidate()
+        } else {
+            DispatchQueue.main.async { timer?.invalidate() }
         }
     }
 }

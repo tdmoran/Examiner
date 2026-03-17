@@ -18,8 +18,10 @@ final class ConversationViewModel {
     var inputText: String = ""
     var speechDetected: Bool = false
     var audioLevel: CGFloat = 0
-    var audioLevelHistory: [CGFloat] = []
+    var audioLevelHistory: [CGFloat] = Array(repeating: 0, count: 80)
     private static let maxHistoryLength = 80
+    private var historyWriteIndex = 0
+    private var historyCount = 0
     var micActive: Bool = false
     var continuousMode: Bool = false  // Toggle between manual and continuous
     var persona: PersonaLoader.Persona = .fallback
@@ -39,6 +41,7 @@ final class ConversationViewModel {
     private var silenceStart: Date?
     private let silenceThreshold: TimeInterval = 1.2
     private var silenceTimer: Task<Void, Never>?
+    private var safetyTimeout: Task<Void, Never>?
     private var pendingTranscript: String = ""
 
     init() {
@@ -53,6 +56,7 @@ final class ConversationViewModel {
 
     func tearDown() {
         silenceTimer?.cancel()
+        safetyTimeout?.cancel()
         audioCapture.stopCapture()
         webSocket?.disconnect()
         webSocket = nil
@@ -225,17 +229,33 @@ final class ConversationViewModel {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.audioLevel = normalized
-                self.audioLevelHistory.append(normalized)
-                if self.audioLevelHistory.count > Self.maxHistoryLength {
-                    self.audioLevelHistory.removeFirst(
-                        self.audioLevelHistory.count - Self.maxHistoryLength
-                    )
-                }
-                if self.isStreaming {
-                    self.webSocket?.send(.audio(base64: base64))
+                // O(1) ring buffer write
+                self.audioLevelHistory[self.historyWriteIndex] = normalized
+                self.historyWriteIndex = (self.historyWriteIndex + 1) % Self.maxHistoryLength
+                self.historyCount = min(self.historyCount + 1, Self.maxHistoryLength)
+            }
+
+            // Send audio off the main thread — WebSocket send is thread-safe
+            Task { [weak self] in
+                guard let self else { return }
+                // Read isStreaming/webSocket on MainActor quickly, then send
+                let (streaming, ws) = await MainActor.run { (self.isStreaming, self.webSocket) }
+                if streaming {
+                    ws?.send(.audio(base64: base64))
                 }
             }
         }
+    }
+
+    /// Returns audio level history in chronological order (oldest first).
+    var orderedAudioLevelHistory: [CGFloat] {
+        guard historyCount > 0 else { return [] }
+        if historyCount < Self.maxHistoryLength {
+            return Array(audioLevelHistory.prefix(historyCount))
+        }
+        // Ring buffer is full — read from writeIndex to end, then start to writeIndex
+        return Array(audioLevelHistory[historyWriteIndex...])
+            + Array(audioLevelHistory[..<historyWriteIndex])
     }
 
     private func setupPlaybackCallback() {
@@ -268,10 +288,11 @@ final class ConversationViewModel {
         voiceState = .processing
         webSocket?.send(.stopListening)
 
-        // Safety timeout
-        Task { [weak self] in
+        // Cancellable safety timeout
+        safetyTimeout?.cancel()
+        safetyTimeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(15))
-            guard let self, self.voiceState == .processing else { return }
+            guard let self, !Task.isCancelled, self.voiceState == .processing else { return }
             self.voiceState = .idle
             if self.continuousMode {
                 self.beginContinuousListening()
@@ -337,6 +358,7 @@ extension ConversationViewModel {
             currentResponseText = ""
 
         case .responseChunk(let text):
+            safetyTimeout?.cancel()
             currentResponseText += text
             voiceState = .speaking
 

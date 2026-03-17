@@ -1,6 +1,6 @@
 import Foundation
 
-enum ConnectionState: Sendable {
+enum ConnectionState: Equatable, Sendable {
     case disconnected
     case connecting
     case connected

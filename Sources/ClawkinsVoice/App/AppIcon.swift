@@ -7,6 +7,7 @@ enum AppIcon {
     }
 
     /// Create a menubar silhouette by extracting the dog shape from icon.png.
+    /// Uses CGContext for fast bitmap threshold instead of per-pixel NSColor reads.
     static func menubarIcon() -> NSImage {
         guard let source = loadIconPNG(),
               let tiff = source.tiffRepresentation,
@@ -15,39 +16,54 @@ enum AppIcon {
             return fallbackMenubarIcon()
         }
 
-        // The icon has a bright teal background with a dark dog.
-        // Threshold: dark pixels (the dog) become black, bright pixels become transparent.
-        let srcWidth = bitmap.pixelsWide
-        let srcHeight = bitmap.pixelsHigh
+        let outWidth = 20
+        let outHeight = 20
 
-        let outSize = NSSize(width: 20, height: 20)
-        let image = NSImage(size: outSize, flipped: false) { rect in
-            // Scale source to target size
-            let scaleX = CGFloat(srcWidth) / rect.width
-            let scaleY = CGFloat(srcHeight) / rect.height
-
-            for py in 0..<Int(rect.height) {
-                for px in 0..<Int(rect.width) {
-                    let sx = Int(CGFloat(px) * scaleX)
-                    let sy = Int(CGFloat(py) * scaleY)
-                    guard sx < srcWidth, sy < srcHeight,
-                          let color = bitmap.colorAt(x: sx, y: sy)?.usingColorSpace(.sRGB)
-                    else { continue }
-
-                    // Brightness: dark pixels are the dog
-                    let brightness = color.redComponent * 0.299
-                        + color.greenComponent * 0.587
-                        + color.blueComponent * 0.114
-
-                    if brightness < 0.45 {
-                        // Dog pixel — draw black (will be tinted by template mode)
-                        NSColor.black.setFill()
-                        NSRect(x: CGFloat(px), y: CGFloat(py), width: 1, height: 1).fill()
-                    }
-                }
-            }
-            return true
+        // Create a 20x20 RGBA CGContext
+        guard let ctx = CGContext(
+            data: nil,
+            width: outWidth,
+            height: outHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: outWidth * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return fallbackMenubarIcon()
         }
+
+        // Draw source image scaled into the context to get pixel data
+        guard let srcCG = bitmap.cgImage else { return fallbackMenubarIcon() }
+        ctx.draw(srcCG, in: CGRect(x: 0, y: 0, width: outWidth, height: outHeight))
+
+        guard let pixelData = ctx.data else { return fallbackMenubarIcon() }
+        let pixels = pixelData.bindMemory(to: UInt8.self, capacity: outWidth * outHeight * 4)
+
+        // Threshold: dark pixels become black opaque, bright pixels become transparent
+        for i in 0..<(outWidth * outHeight) {
+            let offset = i * 4
+            let r = Float(pixels[offset]) / 255.0
+            let g = Float(pixels[offset + 1]) / 255.0
+            let b = Float(pixels[offset + 2]) / 255.0
+            let brightness = r * 0.299 + g * 0.587 + b * 0.114
+
+            if brightness < 0.45 {
+                pixels[offset] = 0       // R
+                pixels[offset + 1] = 0   // G
+                pixels[offset + 2] = 0   // B
+                pixels[offset + 3] = 255 // A — opaque (dog pixel)
+            } else {
+                pixels[offset] = 0
+                pixels[offset + 1] = 0
+                pixels[offset + 2] = 0
+                pixels[offset + 3] = 0   // A — transparent (background)
+            }
+        }
+
+        guard let outCG = ctx.makeImage() else { return fallbackMenubarIcon() }
+
+        let outSize = NSSize(width: outWidth, height: outHeight)
+        let image = NSImage(cgImage: outCG, size: outSize)
         return image
     }
 

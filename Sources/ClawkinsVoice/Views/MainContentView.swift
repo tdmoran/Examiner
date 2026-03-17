@@ -40,7 +40,7 @@ struct MainContentView: View {
 
                 // Live waveform
                 LiveWaveform(
-                    levels: viewModel.audioLevelHistory,
+                    levels: viewModel.orderedAudioLevelHistory,
                     isActive: viewModel.micActive,
                     color: Theme.speakingGreen
                 )
