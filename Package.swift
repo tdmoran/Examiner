@@ -10,7 +10,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "ClawkinsVoice",
-            path: "Sources/ClawkinsVoice"
+            path: "Sources/ClawkinsVoice",
+            resources: [
+                .copy("App/icon.png"),
+            ]
         ),
         .testTarget(
             name: "ClawkinsVoiceTests",

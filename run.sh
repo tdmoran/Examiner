@@ -44,8 +44,10 @@ cat > "$CONTENTS/Info.plist" << 'PLIST'
 PLIST
 fi
 
-# Copy binary (update in place — keeps code signature stable)
+# Copy binary and resources
 cp "$BUILD_DIR/$APP_NAME" "$MACOS/$APP_NAME"
+mkdir -p "$CONTENTS/Resources"
+cp "Sources/ClawkinsVoice/App/icon.png" "$CONTENTS/Resources/icon.png" 2>/dev/null || true
 
 # Codesign to maintain stable identity for TCC (mic permission)
 codesign --force --sign - --entitlements /dev/stdin "$APP_BUNDLE" << 'ENTITLEMENTS'
