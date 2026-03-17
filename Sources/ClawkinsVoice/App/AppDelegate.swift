@@ -108,97 +108,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.level = pinned ? .floating : .normal
     }
 
-    /// Draw a tiny barking dachshund silhouette for the menubar.
+    /// Draw a tiny barking dachshund outline for the menubar.
+    /// Faces right, fits within 18x18, template image (black on clear).
     static func makeDachshundIcon() -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let image = NSImage(size: size, flipped: false) { rect in
+        let size = NSSize(width: 22, height: 18)
+        let image = NSImage(size: size, flipped: true) { _ in
             NSColor.black.setFill()
             NSColor.black.setStroke()
 
-            let path = NSBezierPath()
-            path.lineWidth = 1.2
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
+            // Dachshund facing right. All coords within 1..21 x 2..16.
 
-            // Body — long low sausage shape
-            let bodyY: CGFloat = 7.0
-            let bodyH: CGFloat = 4.5
-            path.move(to: NSPoint(x: 3.5, y: bodyY))
-            // Bottom of body
-            path.line(to: NSPoint(x: 13.5, y: bodyY))
-            // Rear rump curves up
-            path.curve(to: NSPoint(x: 14.5, y: bodyY + bodyH),
-                       controlPoint1: NSPoint(x: 15, y: bodyY),
-                       controlPoint2: NSPoint(x: 15, y: bodyY + bodyH))
-            // Top of back
-            path.line(to: NSPoint(x: 5, y: bodyY + bodyH))
-            // Chest curves down to front
-            path.curve(to: NSPoint(x: 3.5, y: bodyY),
-                       controlPoint1: NSPoint(x: 3.5, y: bodyY + bodyH),
-                       controlPoint2: NSPoint(x: 3.0, y: bodyY))
-            path.close()
-            path.fill()
+            // Body — long sausage
+            let body = NSBezierPath()
+            body.move(to: NSPoint(x: 3, y: 8))
+            body.line(to: NSPoint(x: 13, y: 8))
+            body.curve(to: NSPoint(x: 13, y: 12),
+                       controlPoint1: NSPoint(x: 15, y: 8),
+                       controlPoint2: NSPoint(x: 15, y: 12))
+            body.line(to: NSPoint(x: 4, y: 12))
+            body.curve(to: NSPoint(x: 3, y: 8),
+                       controlPoint1: NSPoint(x: 2, y: 12),
+                       controlPoint2: NSPoint(x: 2, y: 8))
+            body.close()
+            body.fill()
 
-            // Head — small circle/oval at front, slightly up
-            let headRect = NSRect(x: 1.0, y: 9.5, width: 5, height: 4.5)
-            let head = NSBezierPath(ovalIn: headRect)
+            // Head — oval at front (right side)
+            let head = NSBezierPath(ovalIn: NSRect(x: 12, y: 5, width: 5, height: 5))
             head.fill()
 
-            // Snout — open mouth (barking!)
+            // Snout — open mouth (barking right)
             let snout = NSBezierPath()
             snout.lineWidth = 1.2
-            // Upper jaw
-            snout.move(to: NSPoint(x: 1.5, y: 12))
-            snout.line(to: NSPoint(x: -0.5, y: 12.5))
-            // Lower jaw (open for bark)
-            snout.move(to: NSPoint(x: 1.5, y: 11))
-            snout.line(to: NSPoint(x: -0.5, y: 10))
+            snout.move(to: NSPoint(x: 16.5, y: 6.5))
+            snout.line(to: NSPoint(x: 19, y: 5.5))
+            snout.move(to: NSPoint(x: 16.5, y: 8))
+            snout.line(to: NSPoint(x: 19, y: 9))
             snout.stroke()
 
-            // Ear — floppy, hangs down from top of head
+            // Ear — floppy, hangs from back of head
             let ear = NSBezierPath()
-            ear.move(to: NSPoint(x: 3.5, y: 14))
-            ear.curve(to: NSPoint(x: 2, y: 10.5),
-                      controlPoint1: NSPoint(x: 1.5, y: 14.5),
-                      controlPoint2: NSPoint(x: 0.5, y: 11.5))
-            ear.lineWidth = 1.3
+            ear.lineWidth = 1.4
+            ear.move(to: NSPoint(x: 13, y: 5.5))
+            ear.curve(to: NSPoint(x: 12, y: 9),
+                      controlPoint1: NSPoint(x: 11, y: 5),
+                      controlPoint2: NSPoint(x: 10.5, y: 8))
             ear.stroke()
 
-            // Tail — short upward curve at rear
+            // Tail — curves up from left rear
             let tail = NSBezierPath()
-            tail.lineWidth = 1.3
-            tail.move(to: NSPoint(x: 14.5, y: 11))
-            tail.curve(to: NSPoint(x: 16.5, y: 15),
-                       controlPoint1: NSPoint(x: 15.5, y: 11.5),
-                       controlPoint2: NSPoint(x: 16, y: 13.5))
+            tail.lineWidth = 1.4
+            tail.move(to: NSPoint(x: 3, y: 10))
+            tail.curve(to: NSPoint(x: 1, y: 4),
+                       controlPoint1: NSPoint(x: 2, y: 9.5),
+                       controlPoint2: NSPoint(x: 1.5, y: 6))
             tail.stroke()
 
-            // Front legs — two short lines
+            // Legs — four short stubby lines
             let legs = NSBezierPath()
             legs.lineWidth = 1.3
-            // Front left leg
-            legs.move(to: NSPoint(x: 5, y: 7))
-            legs.line(to: NSPoint(x: 4.5, y: 3))
-            // Front right leg
-            legs.move(to: NSPoint(x: 7, y: 7))
-            legs.line(to: NSPoint(x: 7, y: 3))
-            // Back left leg
-            legs.move(to: NSPoint(x: 11, y: 7))
-            legs.line(to: NSPoint(x: 10.5, y: 3))
-            // Back right leg
-            legs.move(to: NSPoint(x: 13, y: 7))
-            legs.line(to: NSPoint(x: 13.5, y: 3))
+            legs.move(to: NSPoint(x: 5, y: 12)); legs.line(to: NSPoint(x: 4.5, y: 15.5))
+            legs.move(to: NSPoint(x: 7, y: 12)); legs.line(to: NSPoint(x: 7, y: 15.5))
+            legs.move(to: NSPoint(x: 10, y: 12)); legs.line(to: NSPoint(x: 9.5, y: 15.5))
+            legs.move(to: NSPoint(x: 12, y: 12)); legs.line(to: NSPoint(x: 12.5, y: 15.5))
             legs.stroke()
 
-            // Bark lines — little sound waves from mouth
+            // Bark lines — small rays from snout
             let bark = NSBezierPath()
-            bark.lineWidth = 0.8
-            bark.move(to: NSPoint(x: -1, y: 12.5))
-            bark.line(to: NSPoint(x: -2, y: 13))
-            bark.move(to: NSPoint(x: -1, y: 11.5))
-            bark.line(to: NSPoint(x: -2.5, y: 11.5))
-            bark.move(to: NSPoint(x: -1, y: 10.5))
-            bark.line(to: NSPoint(x: -2, y: 10))
+            bark.lineWidth = 0.9
+            bark.move(to: NSPoint(x: 19.5, y: 5)); bark.line(to: NSPoint(x: 21, y: 4))
+            bark.move(to: NSPoint(x: 19.5, y: 7)); bark.line(to: NSPoint(x: 21, y: 7))
+            bark.move(to: NSPoint(x: 19.5, y: 9.5)); bark.line(to: NSPoint(x: 21, y: 10.5))
             bark.stroke()
 
             return true
