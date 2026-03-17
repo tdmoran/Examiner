@@ -196,6 +196,13 @@ final class ConversationViewModel {
         voiceState = .processing
         audioLevel = 0
         webSocket?.send(.stopListening)
+
+        // Safety timeout — if server doesn't respond within 15s, reset to idle
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            guard let self, self.voiceState == .processing else { return }
+            self.voiceState = .idle
+        }
     }
 }
 
@@ -238,6 +245,10 @@ extension ConversationViewModel {
                 pendingTranscript = ""
                 if !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     messages.append(Message(role: .user, text: finalText))
+                } else {
+                    // Empty transcript — nothing was said, go back to idle
+                    voiceState = .idle
+                    audioLevel = 0
                 }
             } else {
                 pendingTranscript += text
