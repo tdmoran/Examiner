@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainContentView: View {
     @State private var viewModel = ConversationViewModel()
+    @State private var keyMonitor: Any?
 
     var body: some View {
         ZStack {
@@ -25,21 +26,13 @@ struct MainContentView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // Live waveform — always visible when mic is active
-                LiveWaveform(
-                    levels: viewModel.audioLevelHistory,
-                    isActive: viewModel.micActive,
-                    color: Theme.speakingGreen
-                )
-                .padding(.bottom, 4)
-
                 // Animated orb — tap to toggle recording
                 AnimatedOrb(
                     voiceState: viewModel.voiceState,
                     audioLevel: viewModel.audioLevel,
                     isConnected: viewModel.connectionState.isConnected,
                     onPress: { viewModel.toggleRecording() },
-                    onRelease: { } // No-op: toggle mode, not push-to-hold
+                    onRelease: { }
                 )
                 .padding(.vertical, 8)
 
@@ -48,8 +41,15 @@ struct MainContentView: View {
                     Text("Press Space to talk")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textMuted)
-                        .padding(.bottom, 4)
                 }
+
+                // Live waveform — below the orb, always visible when mic is active
+                LiveWaveform(
+                    levels: viewModel.audioLevelHistory,
+                    isActive: viewModel.micActive,
+                    color: Theme.speakingGreen
+                )
+                .padding(.vertical, 4)
 
                 Divider()
                     .background(Color.white.opacity(0.06))
@@ -74,15 +74,31 @@ struct MainContentView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: viewModel.showSettings)
         .frame(minWidth: 380, minHeight: 500)
+        .onAppear {
+            setupSpacebarMonitor()
+        }
         .onDisappear {
+            if let monitor = keyMonitor {
+                NSEvent.removeMonitor(monitor)
+            }
             viewModel.tearDown()
         }
-        // Spacebar handler
-        .onKeyPress(.space) {
-            // Don't capture space if text field is focused
-            guard viewModel.inputText.isEmpty else { return .ignored }
+    }
+
+    private func setupSpacebarMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Space = keyCode 49
+            guard event.keyCode == 49 else { return event }
+
+            // Don't capture if the text field is the first responder
+            if let responder = event.window?.firstResponder,
+               responder is NSTextView
+            {
+                return event // Let the text field handle it
+            }
+
             viewModel.toggleRecording()
-            return .handled
+            return nil // Consume the event
         }
     }
 }
