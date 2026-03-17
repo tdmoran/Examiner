@@ -83,12 +83,16 @@ final class ConversationViewModel {
         }
 
         do {
+            print("[VM] startListening: calling startCapture...")
             try audioCapture.startCapture()
+            print("[VM] startListening: capture started OK")
             voiceState = .listening
             recordingStartTime = Date()
             pendingTranscript = ""
+            audioChunkCount = 0
             webSocket?.send(.startListening)
         } catch {
+            print("[VM] startListening ERROR: \(error)")
             connectionState = .error(error.localizedDescription)
         }
     }
@@ -140,20 +144,26 @@ final class ConversationViewModel {
 
     // MARK: - Private
 
+    private var audioChunkCount = 0
+
     private func setupAudioCapture() {
-        // Capture webSocket reference to avoid accessing MainActor self on audio thread
         audioCapture.onAudioBuffer = { [weak self] samples in
-            // Base64 encode on audio thread (pure computation, no actor access)
             let base64 = Base64Audio.encodeFloat32Samples(samples)
 
-            // Calculate RMS audio level (pure computation)
             let sumOfSquares = samples.reduce(Float(0)) { $0 + $1 * $1 }
             let rms = sqrt(sumOfSquares / Float(max(1, samples.count)))
             let normalized = CGFloat(min(1.0, rms * 8.0))
 
+            let sampleCount = samples.count
+
             // Dispatch all actor-isolated access to MainActor
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                // Debug: log first few chunks
+                if self.audioChunkCount < 5 {
+                    print("[AudioCapture] chunk \(self.audioChunkCount): \(sampleCount) samples, rms=\(rms)")
+                }
+                self.audioChunkCount += 1
                 self.audioLevel = normalized
                 self.webSocket?.send(.audio(base64: base64))
             }
@@ -177,7 +187,8 @@ final class ConversationViewModel {
         hotkeyService.onKeyUp = { [weak self] in
             self?.stopListening()
         }
-        hotkeyService.start()
+        // Disabled for now — ad-hoc codesigning causes repeated accessibility prompts
+        // hotkeyService.start()
     }
 
     private func finishListening() {
