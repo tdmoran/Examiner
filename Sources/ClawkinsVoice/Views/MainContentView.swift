@@ -5,7 +5,6 @@ struct MainContentView: View {
 
     var body: some View {
         ZStack {
-            // Main content
             VStack(spacing: 0) {
                 StatusBar(
                     connectionState: viewModel.connectionState,
@@ -26,23 +25,31 @@ struct MainContentView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // Animated orb (push-to-talk)
+                // Live waveform — always visible when mic is active
+                LiveWaveform(
+                    levels: viewModel.audioLevelHistory,
+                    isActive: viewModel.micActive,
+                    color: Theme.speakingGreen
+                )
+                .padding(.bottom, 4)
+
+                // Animated orb — tap to toggle recording
                 AnimatedOrb(
                     voiceState: viewModel.voiceState,
                     audioLevel: viewModel.audioLevel,
                     isConnected: viewModel.connectionState.isConnected,
-                    onPress: { viewModel.startListening() },
-                    onRelease: { viewModel.stopListening() }
+                    onPress: { viewModel.toggleRecording() },
+                    onRelease: { } // No-op: toggle mode, not push-to-hold
                 )
                 .padding(.vertical, 8)
 
-                // Live waveform — visible while recording
-                LiveWaveform(
-                    levels: viewModel.audioLevelHistory,
-                    isActive: viewModel.voiceState == .listening,
-                    color: Theme.speakingGreen
-                )
-                .padding(.bottom, 4)
+                // Spacebar hint
+                if viewModel.voiceState == .idle && viewModel.connectionState.isConnected {
+                    Text("Press Space to talk")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textMuted)
+                        .padding(.bottom, 4)
+                }
 
                 Divider()
                     .background(Color.white.opacity(0.06))
@@ -69,6 +76,13 @@ struct MainContentView: View {
         .frame(minWidth: 380, minHeight: 500)
         .onDisappear {
             viewModel.tearDown()
+        }
+        // Spacebar handler
+        .onKeyPress(.space) {
+            // Don't capture space if text field is focused
+            guard viewModel.inputText.isEmpty else { return .ignored }
+            viewModel.toggleRecording()
+            return .handled
         }
     }
 }

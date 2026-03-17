@@ -87,21 +87,9 @@ struct AnimatedOrb: View {
         .frame(width: orbSize * 2, height: orbSize * 2)
         .opacity(isConnected ? 1.0 : 0.35)
         .allowsHitTesting(isConnected && voiceState != .processing)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    if !isPressed && (voiceState == .idle || voiceState == .speaking) {
-                        isPressed = true
-                        onPress()
-                    }
-                }
-                .onEnded { _ in
-                    isPressed = false
-                    if voiceState == .listening {
-                        onRelease()
-                    }
-                }
-        )
+        .onTapGesture {
+            onPress()
+        }
     }
 
     // MARK: - Computed

@@ -16,6 +16,7 @@ final class ConversationViewModel {
     var audioLevel: CGFloat = 0
     var audioLevelHistory: [CGFloat] = []
     private static let maxHistoryLength = 80
+    var micActive: Bool = false  // Whether mic is capturing (always on)
     var persona: PersonaLoader.Persona = .fallback
     var settings = AppSettings.load()
     var showSettings = false
@@ -25,18 +26,17 @@ final class ConversationViewModel {
     private var webSocket: WebSocketManager?
     private let audioCapture = AudioCaptureManager()
     private let audioPlayback = AudioPlaybackManager()
-    private let hotkeyService = HotkeyService()
 
     // MARK: - Private State
 
     private var recordingStartTime: Date?
     private let minimumRecordingDuration: TimeInterval = 0.5
     private var pendingTranscript: String = ""
+    private var isRecording = false  // Whether we're sending audio to server
 
     init() {
         setupAudioCapture()
         setupPlaybackCallback()
-        setupHotkey()
         persona = PersonaLoader.load()
 
         if settings.autoConnect {
@@ -44,9 +44,7 @@ final class ConversationViewModel {
         }
     }
 
-    /// Call before the view model goes away to clean up resources.
     func tearDown() {
-        hotkeyService.stop()
         audioCapture.stopCapture()
         webSocket?.disconnect()
         webSocket = nil
@@ -73,7 +71,37 @@ final class ConversationViewModel {
         audioLevel = 0
     }
 
-    // MARK: - Voice
+    // MARK: - Always-on Mic
+
+    /// Start the mic for waveform visualization. Called once when connected.
+    func startMic() {
+        guard !micActive else { return }
+        do {
+            try audioCapture.startCapture()
+            micActive = true
+        } catch {
+            print("[VM] Mic start error: \(error)")
+        }
+    }
+
+    /// Stop the mic (on disconnect or teardown).
+    func stopMic() {
+        audioCapture.stopCapture()
+        micActive = false
+        audioLevel = 0
+        audioLevelHistory.removeAll()
+    }
+
+    // MARK: - Voice (spacebar toggle)
+
+    /// Toggle recording on/off. Spacebar triggers this.
+    func toggleRecording() {
+        if isRecording {
+            stopListening()
+        } else {
+            startListening()
+        }
+    }
 
     func startListening() {
         guard connectionState.isConnected else { return }
@@ -84,24 +112,20 @@ final class ConversationViewModel {
             audioPlayback.interrupt()
         }
 
-        do {
-            print("[VM] startListening: calling startCapture...")
-            try audioCapture.startCapture()
-            print("[VM] startListening: capture started OK")
-            voiceState = .listening
-            recordingStartTime = Date()
-            pendingTranscript = ""
-            audioChunkCount = 0
-            audioLevelHistory.removeAll()
-            webSocket?.send(.startListening)
-        } catch {
-            print("[VM] startListening ERROR: \(error)")
-            connectionState = .error(error.localizedDescription)
+        // Mic is already running — just start sending to server
+        if !micActive {
+            startMic()
         }
+
+        isRecording = true
+        voiceState = .listening
+        recordingStartTime = Date()
+        pendingTranscript = ""
+        webSocket?.send(.startListening)
     }
 
     func stopListening() {
-        guard voiceState == .listening else { return }
+        guard voiceState == .listening, isRecording else { return }
 
         // Enforce minimum recording duration
         if let start = recordingStartTime,
@@ -147,26 +171,17 @@ final class ConversationViewModel {
 
     // MARK: - Private
 
-    private var audioChunkCount = 0
-
     private func setupAudioCapture() {
         audioCapture.onAudioBuffer = { [weak self] samples in
-            let base64 = Base64Audio.encodeFloat32Samples(samples)
-
             let sumOfSquares = samples.reduce(Float(0)) { $0 + $1 * $1 }
             let rms = sqrt(sumOfSquares / Float(max(1, samples.count)))
             let normalized = CGFloat(min(1.0, rms * 8.0))
 
-            let sampleCount = samples.count
+            // Always encode — we'll decide on MainActor whether to send
+            let base64 = Base64Audio.encodeFloat32Samples(samples)
 
-            // Dispatch all actor-isolated access to MainActor
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                // Debug: log first few chunks
-                if self.audioChunkCount < 5 {
-                    print("[AudioCapture] chunk \(self.audioChunkCount): \(sampleCount) samples, rms=\(rms)")
-                }
-                self.audioChunkCount += 1
                 self.audioLevel = normalized
                 self.audioLevelHistory.append(normalized)
                 if self.audioLevelHistory.count > Self.maxHistoryLength {
@@ -174,7 +189,10 @@ final class ConversationViewModel {
                         self.audioLevelHistory.count - Self.maxHistoryLength
                     )
                 }
-                self.webSocket?.send(.audio(base64: base64))
+                // Only send audio to server when recording
+                if self.isRecording {
+                    self.webSocket?.send(.audio(base64: base64))
+                }
             }
         }
     }
@@ -189,24 +207,12 @@ final class ConversationViewModel {
         }
     }
 
-    private func setupHotkey() {
-        hotkeyService.onKeyDown = { [weak self] in
-            self?.startListening()
-        }
-        hotkeyService.onKeyUp = { [weak self] in
-            self?.stopListening()
-        }
-        // Disabled for now — ad-hoc codesigning causes repeated accessibility prompts
-        // hotkeyService.start()
-    }
-
     private func finishListening() {
-        audioCapture.stopCapture()
+        isRecording = false
         voiceState = .processing
-        audioLevel = 0
         webSocket?.send(.stopListening)
 
-        // Safety timeout — if server doesn't respond within 15s, reset to idle
+        // Safety timeout
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(15))
             guard let self, self.voiceState == .processing else { return }
@@ -220,6 +226,8 @@ final class ConversationViewModel {
 extension ConversationViewModel: WebSocketManagerDelegate {
     func webSocketDidConnect() {
         connectionState = .connected
+        // Start mic as soon as connected
+        startMic()
     }
 
     func webSocketDidDisconnect(error: (any Error)?) {
@@ -229,6 +237,7 @@ extension ConversationViewModel: WebSocketManagerDelegate {
             connectionState = .disconnected
         }
         voiceState = .idle
+        isRecording = false
         audioLevel = 0
     }
 
@@ -255,9 +264,7 @@ extension ConversationViewModel {
                 if !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     messages.append(Message(role: .user, text: finalText))
                 } else {
-                    // Empty transcript — nothing was said, go back to idle
                     voiceState = .idle
-                    audioLevel = 0
                 }
             } else {
                 pendingTranscript += text
