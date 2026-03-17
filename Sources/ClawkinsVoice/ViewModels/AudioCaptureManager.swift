@@ -2,9 +2,10 @@
 import Foundation
 
 /// Captures microphone audio at 16kHz mono Float32, suitable for the voice server.
-/// Entirely nonisolated — the tap callback fires on the realtime audio thread.
+/// Only claims the microphone while actively capturing (press-to-talk).
+/// Engine is created lazily and destroyed on stop to avoid blocking other mic apps.
 final class AudioCaptureManager: @unchecked Sendable {
-    private let engine = AVAudioEngine()
+    private var engine: AVAudioEngine?
     private var converter: AVAudioConverter?
     private var isCapturing = false
 
@@ -22,10 +23,15 @@ final class AudioCaptureManager: @unchecked Sendable {
     func startCapture() throws {
         guard !isCapturing else { return }
 
-        let inputNode = engine.inputNode
+        // Create engine fresh each time — releases mic fully on stop
+        let eng = AVAudioEngine()
+        engine = eng
+
+        let inputNode = eng.inputNode
         let nativeFormat = inputNode.outputFormat(forBus: 0)
 
         guard nativeFormat.sampleRate > 0 else {
+            engine = nil
             throw AudioCaptureError.noMicrophone
         }
 
@@ -35,6 +41,7 @@ final class AudioCaptureManager: @unchecked Sendable {
         {
             capturedConverter = AVAudioConverter(from: nativeFormat, to: targetFormat)
             guard capturedConverter != nil else {
+                engine = nil
                 throw AudioCaptureError.converterFailed
             }
         } else {
@@ -60,15 +67,17 @@ final class AudioCaptureManager: @unchecked Sendable {
             callback?(samples)
         }
 
-        engine.prepare()
-        try engine.start()
+        eng.prepare()
+        try eng.start()
         isCapturing = true
     }
 
     func stopCapture() {
-        guard isCapturing else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        guard isCapturing, let eng = engine else { return }
+        eng.inputNode.removeTap(onBus: 0)
+        eng.stop()
+        engine = nil  // Release engine entirely — frees mic for other apps
+        converter = nil
         isCapturing = false
     }
 
