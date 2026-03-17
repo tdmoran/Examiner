@@ -4,20 +4,18 @@ set -euo pipefail
 
 APP_NAME="ClawkinsVoice"
 BUILD_DIR=".build/debug"
-APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
+APP_BUNDLE="$HOME/Applications/$APP_NAME.app"
 CONTENTS="$APP_BUNDLE/Contents"
 MACOS="$CONTENTS/MacOS"
 
 echo "Building $APP_NAME..."
 swift build
 
-echo "Creating .app bundle..."
+echo "Installing to ~/Applications..."
 mkdir -p "$MACOS"
 
-# Copy binary
-cp "$BUILD_DIR/$APP_NAME" "$MACOS/$APP_NAME"
-
-# Create Info.plist with mic permission
+# Write Info.plist only if missing (preserves mic permission grant)
+if [ ! -f "$CONTENTS/Info.plist" ]; then
 cat > "$CONTENTS/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -44,6 +42,22 @@ cat > "$CONTENTS/Info.plist" << 'PLIST'
 </dict>
 </plist>
 PLIST
+fi
+
+# Copy binary (update in place — keeps code signature stable)
+cp "$BUILD_DIR/$APP_NAME" "$MACOS/$APP_NAME"
+
+# Codesign to maintain stable identity for TCC (mic permission)
+codesign --force --sign - --entitlements /dev/stdin "$APP_BUNDLE" << 'ENTITLEMENTS'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+</dict>
+</plist>
+ENTITLEMENTS
 
 echo "Launching $APP_NAME..."
 open "$APP_BUNDLE"
