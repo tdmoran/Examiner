@@ -15,7 +15,7 @@ final class ConversationViewModel {
     var speechDetected: Bool = false
     var audioLevel: CGFloat = 0
     var audioLevelHistory: [CGFloat] = []
-    private static let maxHistoryLength = 40
+    private static let maxHistoryLength = 80
     var persona: PersonaLoader.Persona = .fallback
     var settings = AppSettings.load()
     var showSettings = false

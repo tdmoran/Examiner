@@ -1,92 +1,118 @@
 import SwiftUI
 
-/// Full-width waveform that shows during recording — a rolling sound wave.
+/// A smooth, wavy line that traces audio amplitude over time — like an oscilloscope.
 struct LiveWaveform: View {
     let levels: [CGFloat] // Recent audio levels (0.0 - 1.0), newest last
     let isActive: Bool
     let color: Color
 
-    private let barCount = 40
-    private let barWidth: CGFloat = 4
-    private let barSpacing: CGFloat = 2
-    private let maxHeight: CGFloat = 48
+    private let maxHeight: CGFloat = 60
 
     var body: some View {
-        HStack(spacing: barSpacing) {
-            ForEach(0..<barCount, id: \.self) { index in
-                RoundedRectangle(cornerRadius: barWidth / 2)
-                    .fill(barColor(for: index))
-                    .frame(width: barWidth, height: barHeight(for: index))
-                    .animation(
-                        .easeOut(duration: 0.08),
-                        value: levelForBar(index)
-                    )
+        Canvas { context, size in
+            guard levels.count >= 2 else { return }
+
+            let midY = size.height / 2
+            let pointCount = levels.count
+            let stepX = size.width / CGFloat(max(1, pointCount - 1))
+
+            // Build smooth wave path using catmull-rom style control points
+            var topPath = Path()
+
+            // Generate points: amplitude creates symmetric wave above and below center
+            var points: [(top: CGPoint, bottom: CGPoint)] = []
+            for i in 0..<pointCount {
+                let x = CGFloat(i) * stepX
+                let amplitude = levels[i] * maxHeight * 0.45
+                points.append((
+                    top: CGPoint(x: x, y: midY - amplitude),
+                    bottom: CGPoint(x: x, y: midY + amplitude)
+                ))
             }
+
+            // Smooth top curve
+            topPath.move(to: points[0].top)
+            for i in 0..<points.count - 1 {
+                let current = points[i].top
+                let next = points[i + 1].top
+                let controlX = (current.x + next.x) / 2
+                topPath.addCurve(
+                    to: next,
+                    control1: CGPoint(x: controlX, y: current.y),
+                    control2: CGPoint(x: controlX, y: next.y)
+                )
+            }
+
+            // Continue path along bottom curve (reversed) to form a filled shape
+            let lastTop = points[points.count - 1]
+            topPath.addLine(to: lastTop.bottom)
+
+            for i in stride(from: points.count - 1, through: 1, by: -1) {
+                let current = points[i].bottom
+                let prev = points[i - 1].bottom
+                let controlX = (current.x + prev.x) / 2
+                topPath.addCurve(
+                    to: prev,
+                    control1: CGPoint(x: controlX, y: current.y),
+                    control2: CGPoint(x: controlX, y: prev.y)
+                )
+            }
+            topPath.closeSubpath()
+
+            // Draw filled shape with gradient
+            let gradient = Gradient(colors: [
+                color.opacity(0.5),
+                color.opacity(0.2),
+            ])
+            context.fill(
+                topPath,
+                with: .linearGradient(
+                    gradient,
+                    startPoint: CGPoint(x: 0, y: midY - maxHeight * 0.4),
+                    endPoint: CGPoint(x: 0, y: midY + maxHeight * 0.4)
+                )
+            )
+
+            // Draw the outline strokes (top and bottom lines)
+            var topStroke = Path()
+            topStroke.move(to: points[0].top)
+            for i in 0..<points.count - 1 {
+                let current = points[i].top
+                let next = points[i + 1].top
+                let controlX = (current.x + next.x) / 2
+                topStroke.addCurve(
+                    to: next,
+                    control1: CGPoint(x: controlX, y: current.y),
+                    control2: CGPoint(x: controlX, y: next.y)
+                )
+            }
+
+            var bottomStroke = Path()
+            bottomStroke.move(to: points[0].bottom)
+            for i in 0..<points.count - 1 {
+                let current = points[i].bottom
+                let next = points[i + 1].bottom
+                let controlX = (current.x + next.x) / 2
+                bottomStroke.addCurve(
+                    to: next,
+                    control1: CGPoint(x: controlX, y: current.y),
+                    control2: CGPoint(x: controlX, y: next.y)
+                )
+            }
+
+            context.stroke(topStroke, with: .color(color.opacity(0.9)), lineWidth: 2)
+            context.stroke(bottomStroke, with: .color(color.opacity(0.9)), lineWidth: 2)
+
+            // Center line (subtle)
+            var centerLine = Path()
+            centerLine.move(to: CGPoint(x: 0, y: midY))
+            centerLine.addLine(to: CGPoint(x: size.width, y: midY))
+            context.stroke(centerLine, with: .color(color.opacity(0.15)), lineWidth: 1)
         }
         .frame(height: maxHeight)
         .padding(.horizontal, 16)
         .opacity(isActive ? 1.0 : 0.0)
         .animation(.easeInOut(duration: 0.25), value: isActive)
-    }
-
-    private func levelForBar(_ index: Int) -> CGFloat {
-        // Map bar index to levels array (levels may be shorter than barCount)
-        guard !levels.isEmpty else { return 0 }
-        let levelsOffset = max(0, levels.count - barCount)
-        let levelIndex = levelsOffset + index
-        guard levelIndex >= 0, levelIndex < levels.count else { return 0 }
-        return levels[levelIndex]
-    }
-
-    private func barHeight(for index: Int) -> CGFloat {
-        guard isActive else { return 2 }
-        let level = levelForBar(index)
-        return max(2, level * maxHeight)
-    }
-
-    private func barColor(for index: Int) -> Color {
-        let level = levelForBar(index)
-        // Brighter when louder
-        return color.opacity(0.4 + level * 0.6)
-    }
-}
-
-/// Real-time audio level visualization with animated bars.
-struct WaveformView: View {
-    let audioLevel: CGFloat // 0.0 - 1.0
-    let isActive: Bool
-    let color: Color
-
-    private let barCount = 5
-    private let barWidth: CGFloat = 3
-    private let barSpacing: CGFloat = 2
-    private let maxHeight: CGFloat = 20
-
-    var body: some View {
-        HStack(spacing: barSpacing) {
-            ForEach(0..<barCount, id: \.self) { index in
-                RoundedRectangle(cornerRadius: barWidth / 2)
-                    .fill(color)
-                    .frame(width: barWidth, height: barHeight(for: index))
-                    .animation(
-                        .easeInOut(duration: 0.1)
-                            .delay(Double(index) * 0.02),
-                        value: audioLevel
-                    )
-            }
-        }
-        .frame(height: maxHeight)
-        .opacity(isActive ? 1.0 : 0.3)
-        .animation(.easeInOut(duration: 0.2), value: isActive)
-    }
-
-    private func barHeight(for index: Int) -> CGFloat {
-        guard isActive else { return 3 }
-        let centerDistance = abs(CGFloat(index) - CGFloat(barCount - 1) / 2.0)
-        let normalizedDistance = centerDistance / (CGFloat(barCount - 1) / 2.0)
-        let baseScale = 1.0 - normalizedDistance * 0.4
-        let level = max(0.15, audioLevel * baseScale)
-        return max(3, level * maxHeight)
     }
 }
 
