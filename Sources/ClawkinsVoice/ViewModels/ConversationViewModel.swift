@@ -14,6 +14,8 @@ final class ConversationViewModel {
     var inputText: String = ""
     var speechDetected: Bool = false
     var audioLevel: CGFloat = 0
+    var audioLevelHistory: [CGFloat] = []
+    private static let maxHistoryLength = 40
     var persona: PersonaLoader.Persona = .fallback
     var settings = AppSettings.load()
     var showSettings = false
@@ -90,6 +92,7 @@ final class ConversationViewModel {
             recordingStartTime = Date()
             pendingTranscript = ""
             audioChunkCount = 0
+            audioLevelHistory.removeAll()
             webSocket?.send(.startListening)
         } catch {
             print("[VM] startListening ERROR: \(error)")
@@ -165,6 +168,12 @@ final class ConversationViewModel {
                 }
                 self.audioChunkCount += 1
                 self.audioLevel = normalized
+                self.audioLevelHistory.append(normalized)
+                if self.audioLevelHistory.count > Self.maxHistoryLength {
+                    self.audioLevelHistory.removeFirst(
+                        self.audioLevelHistory.count - Self.maxHistoryLength
+                    )
+                }
                 self.webSocket?.send(.audio(base64: base64))
             }
         }

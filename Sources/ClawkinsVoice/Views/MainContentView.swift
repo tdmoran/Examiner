@@ -36,6 +36,14 @@ struct MainContentView: View {
                 )
                 .padding(.vertical, 8)
 
+                // Live waveform — visible while recording
+                LiveWaveform(
+                    levels: viewModel.audioLevelHistory,
+                    isActive: viewModel.voiceState == .listening,
+                    color: Theme.pawOrange
+                )
+                .padding(.bottom, 4)
+
                 Divider()
                     .background(Color.white.opacity(0.06))
 
