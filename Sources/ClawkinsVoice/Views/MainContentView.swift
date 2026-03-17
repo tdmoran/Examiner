@@ -40,7 +40,7 @@ struct MainContentView: View {
                 LiveWaveform(
                     levels: viewModel.audioLevelHistory,
                     isActive: viewModel.voiceState == .listening,
-                    color: Theme.pawOrange
+                    color: Theme.speakingGreen
                 )
                 .padding(.bottom, 4)
 
