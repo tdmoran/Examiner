@@ -172,13 +172,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             legs.move(to: NSPoint(x: 12, y: 12)); legs.line(to: NSPoint(x: 12.5, y: 15.5))
             legs.stroke()
 
-            // Bark lines — small rays from snout
-            let bark = NSBezierPath()
-            bark.lineWidth = 0.9
-            bark.move(to: NSPoint(x: 19.5, y: 5)); bark.line(to: NSPoint(x: 21, y: 4))
-            bark.move(to: NSPoint(x: 19.5, y: 7)); bark.line(to: NSPoint(x: 21, y: 7))
-            bark.move(to: NSPoint(x: 19.5, y: 9.5)); bark.line(to: NSPoint(x: 21, y: 10.5))
-            bark.stroke()
 
             return true
         }
