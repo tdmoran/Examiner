@@ -122,7 +122,7 @@ final class ConversationViewModel {
         }
     }
 
-    private func startManualRecording() {
+    func startManualRecording() {
         guard connectionState.isConnected else { return }
         guard voiceState == .idle || voiceState == .speaking else { return }
 
@@ -138,7 +138,7 @@ final class ConversationViewModel {
         webSocket?.send(.startListening)
     }
 
-    private func stopManualRecording() {
+    func stopManualRecording() {
         guard isStreaming else { return }
         finishListening()
     }

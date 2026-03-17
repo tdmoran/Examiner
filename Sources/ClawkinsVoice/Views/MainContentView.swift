@@ -2,7 +2,9 @@ import SwiftUI
 
 struct MainContentView: View {
     @State private var viewModel = ConversationViewModel()
-    @State private var keyMonitor: Any?
+    @State private var keyDownMonitor: Any?
+    @State private var keyUpMonitor: Any?
+    @State private var spaceHeld = false
 
     var body: some View {
         ZStack {
@@ -104,17 +106,16 @@ struct MainContentView: View {
             setupSpacebarMonitor()
         }
         .onDisappear {
-            if let monitor = keyMonitor {
-                NSEvent.removeMonitor(monitor)
-            }
+            if let m = keyDownMonitor { NSEvent.removeMonitor(m) }
+            if let m = keyUpMonitor { NSEvent.removeMonitor(m) }
             viewModel.tearDown()
         }
     }
 
     private func setupSpacebarMonitor() {
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Space = keyCode 49
-            guard event.keyCode == 49 else { return event }
+        // Key down — start listening (ignore key repeat)
+        keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 49, !event.isARepeat else { return event }
 
             // Don't capture if typing in the text field
             if let responder = event.window?.firstResponder,
@@ -123,8 +124,22 @@ struct MainContentView: View {
                 return event
             }
 
-            viewModel.toggleRecording()
-            return nil // Consume the event
+            if !spaceHeld {
+                spaceHeld = true
+                viewModel.startManualRecording()
+            }
+            return nil
+        }
+
+        // Key up — stop listening
+        keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { event in
+            guard event.keyCode == 49 else { return event }
+
+            if spaceHeld {
+                spaceHeld = false
+                viewModel.stopManualRecording()
+            }
+            return nil
         }
     }
 }
