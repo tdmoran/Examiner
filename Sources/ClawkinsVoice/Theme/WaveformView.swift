@@ -1,58 +1,60 @@
 import SwiftUI
 
-/// A single oscilloscope line that traces audio amplitude over time.
+/// A single oscilloscope line — amplitude-modulated sine wave, like a real scope trace.
 struct LiveWaveform: View {
     let levels: [CGFloat] // Recent audio levels (0.0 - 1.0), newest last
     let isActive: Bool
     let color: Color
 
-    private let maxHeight: CGFloat = 60
+    private let maxHeight: CGFloat = 50
+    /// How many sine wave cycles fit across the full width.
+    private let frequency: CGFloat = 12
 
     var body: some View {
         Canvas { context, size in
             let midY = size.height / 2
+            let width = size.width
 
             guard levels.count >= 2 else {
-                // Flat line when no data
                 var flat = Path()
                 flat.move(to: CGPoint(x: 0, y: midY))
-                flat.addLine(to: CGPoint(x: size.width, y: midY))
-                context.stroke(flat, with: .color(color.opacity(0.3)), lineWidth: 1.5)
+                flat.addLine(to: CGPoint(x: width, y: midY))
+                context.stroke(flat, with: .color(color.opacity(0.3)), lineWidth: 1)
                 return
             }
 
-            let pointCount = levels.count
-            let stepX = size.width / CGFloat(max(1, pointCount - 1))
-
-            // Build points — alternate above/below center to create a true oscilloscope wave
-            var points: [CGPoint] = []
-            for i in 0..<pointCount {
-                let x = CGFloat(i) * stepX
-                let amplitude = levels[i] * maxHeight * 0.45
-                // Alternate sign to create wave oscillation
-                let sign: CGFloat = i % 2 == 0 ? -1 : 1
-                points.append(CGPoint(x: x, y: midY + sign * amplitude))
-            }
-
-            // Draw smooth curve through points
+            // Draw a sine wave whose amplitude is modulated by the level history.
+            // Each pixel-step along x samples the sine and scales by interpolated level.
+            let steps = Int(width)
             var line = Path()
-            line.move(to: points[0])
-            for i in 0..<points.count - 1 {
-                let current = points[i]
-                let next = points[i + 1]
-                let controlX = (current.x + next.x) / 2
-                line.addCurve(
-                    to: next,
-                    control1: CGPoint(x: controlX, y: current.y),
-                    control2: CGPoint(x: controlX, y: next.y)
-                )
+
+            for i in 0...steps {
+                let x = CGFloat(i)
+                let t = x / width // 0..1 across the view
+
+                // Interpolate amplitude from levels array at position t
+                let levelPos = t * CGFloat(levels.count - 1)
+                let lo = Int(levelPos)
+                let hi = min(lo + 1, levels.count - 1)
+                let frac = levelPos - CGFloat(lo)
+                let amplitude = (levels[lo] * (1 - frac) + levels[hi] * frac) * maxHeight * 0.45
+
+                // Sine oscillation
+                let phase = t * frequency * 2 * .pi
+                let y = midY + sin(phase) * amplitude
+
+                if i == 0 {
+                    line.move(to: CGPoint(x: x, y: y))
+                } else {
+                    line.addLine(to: CGPoint(x: x, y: y))
+                }
             }
 
-            // Glow effect — wider, dimmer stroke behind
-            context.stroke(line, with: .color(color.opacity(0.25)), lineWidth: 6)
+            // Subtle glow
+            context.stroke(line, with: .color(color.opacity(0.2)), lineWidth: 3)
 
-            // Main line
-            context.stroke(line, with: .color(color), lineWidth: 2)
+            // Main line — fine
+            context.stroke(line, with: .color(color), lineWidth: 1.2)
         }
         .frame(height: maxHeight)
         .padding(.horizontal, 16)
