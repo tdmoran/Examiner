@@ -27,10 +27,13 @@ enum PersonaLoader {
             return .fallback
         }
 
-        // Extract name from first heading or first line
         let lines = content.components(separatedBy: .newlines)
-        let name = extractName(from: lines)
-        let tagline = extractTagline(from: lines)
+        let name = extractField(from: lines, key: "Name") ?? "Clawkins"
+        let creature = extractField(from: lines, key: "Creature")
+        let vibe = extractField(from: lines, key: "Vibe")
+
+        // Build tagline from available fields
+        let tagline = creature ?? vibe ?? "Voice Assistant"
 
         return Persona(
             name: name,
@@ -39,35 +42,27 @@ enum PersonaLoader {
         )
     }
 
-    private static func extractName(from lines: [String]) -> String {
+    /// Extract a markdown field like "- **Key:** Value" or "**Key:** Value"
+    private static func extractField(from lines: [String], key: String) -> String? {
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("# ") {
-                return String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-            }
-        }
-        return "Clawkins"
-    }
-
-    private static func extractTagline(from lines: [String]) -> String {
-        // Look for a line after the heading that serves as a subtitle
-        var foundHeading = false
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("# ") {
-                foundHeading = true
-                continue
-            }
-            if foundHeading && !trimmed.isEmpty {
-                // Use first non-empty line after heading as tagline
-                let cleaned = trimmed
-                    .replacingOccurrences(of: "**", with: "")
-                    .replacingOccurrences(of: "*", with: "")
-                if cleaned.count < 80 {
-                    return cleaned
+            // Match patterns like "- **Name:** Clawkins" or "**Name:** Clawkins"
+            let patterns = [
+                "- **\(key):** ",
+                "- **\(key):**",
+                "**\(key):** ",
+                "**\(key):**",
+            ]
+            for pattern in patterns {
+                if trimmed.hasPrefix(pattern) {
+                    let value = String(trimmed.dropFirst(pattern.count))
+                        .trimmingCharacters(in: .whitespaces)
+                    if !value.isEmpty {
+                        return value
+                    }
                 }
             }
         }
-        return "Voice Assistant"
+        return nil
     }
 }
