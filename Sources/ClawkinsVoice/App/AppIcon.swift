@@ -1,70 +1,43 @@
 import Cocoa
 
 enum AppIcon {
-    /// Load icon.png as-is for the Dock. macOS applies its own rounded mask.
+    /// Load icon.png and clip to a macOS-style squircle so baked-in rounded
+    /// corners in the PNG don't leave a white rim under macOS's own Dock mask.
     static func generate() -> NSImage {
-        loadIconPNG() ?? fallbackIcon()
+        guard let source = loadIconPNG() else { return fallbackIcon() }
+        return clipToSquircle(source)
     }
 
-    /// Create a menubar silhouette by extracting the dog shape from icon.png.
-    /// Uses CGContext for fast bitmap threshold instead of per-pixel NSColor reads.
+    /// Inset the image slightly and clip to a continuous-curvature rounded rect
+    /// (squircle) that matches the macOS Dock icon shape.
+    private static func clipToSquircle(_ source: NSImage) -> NSImage {
+        let size: CGFloat = 512
+        let imageSize = NSSize(width: size, height: size)
+
+        return NSImage(size: imageSize, flipped: false) { _ in
+            let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
+
+            // Inset to crop past the baked-in rounded corners / white edge
+            let inset: CGFloat = size * 0.02
+            let drawRect = rect.insetBy(dx: -inset, dy: -inset)
+
+            // macOS icon corner radius is ~22.37% of icon size
+            let cornerRadius = size * 0.2237
+            let clipPath = NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
+            clipPath.addClip()
+
+            source.draw(in: drawRect, from: .zero, operation: .copy, fraction: 1.0)
+            return true
+        }
+    }
+
+    /// Paw print menubar icon — clean and recognizable at small sizes.
     static func menubarIcon() -> NSImage {
-        guard let source = loadIconPNG(),
-              let tiff = source.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff)
-        else {
-            return fallbackMenubarIcon()
+        if let img = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "ClawkinsVoice") {
+            let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+            return img.withSymbolConfiguration(config) ?? img
         }
-
-        let outWidth = 20
-        let outHeight = 20
-
-        // Create a 20x20 RGBA CGContext
-        guard let ctx = CGContext(
-            data: nil,
-            width: outWidth,
-            height: outHeight,
-            bitsPerComponent: 8,
-            bytesPerRow: outWidth * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return fallbackMenubarIcon()
-        }
-
-        // Draw source image scaled into the context to get pixel data
-        guard let srcCG = bitmap.cgImage else { return fallbackMenubarIcon() }
-        ctx.draw(srcCG, in: CGRect(x: 0, y: 0, width: outWidth, height: outHeight))
-
-        guard let pixelData = ctx.data else { return fallbackMenubarIcon() }
-        let pixels = pixelData.bindMemory(to: UInt8.self, capacity: outWidth * outHeight * 4)
-
-        // Threshold: dark pixels become black opaque, bright pixels become transparent
-        for i in 0..<(outWidth * outHeight) {
-            let offset = i * 4
-            let r = Float(pixels[offset]) / 255.0
-            let g = Float(pixels[offset + 1]) / 255.0
-            let b = Float(pixels[offset + 2]) / 255.0
-            let brightness = r * 0.299 + g * 0.587 + b * 0.114
-
-            if brightness < 0.45 {
-                pixels[offset] = 0       // R
-                pixels[offset + 1] = 0   // G
-                pixels[offset + 2] = 0   // B
-                pixels[offset + 3] = 255 // A — opaque (dog pixel)
-            } else {
-                pixels[offset] = 0
-                pixels[offset + 1] = 0
-                pixels[offset + 2] = 0
-                pixels[offset + 3] = 0   // A — transparent (background)
-            }
-        }
-
-        guard let outCG = ctx.makeImage() else { return fallbackMenubarIcon() }
-
-        let outSize = NSSize(width: outWidth, height: outHeight)
-        let image = NSImage(cgImage: outCG, size: outSize)
-        return image
+        return fallbackMenubarIcon()
     }
 
     // MARK: - Private
